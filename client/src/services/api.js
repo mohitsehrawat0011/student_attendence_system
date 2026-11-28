@@ -39,6 +39,7 @@ api.interceptors.response.use(
 
 export const authAPI = {
   login: (credentials) => api.post('/auth/login', credentials),
+  register: (userData) => api.post('/auth/register', userData),
   getMe: () => api.get('/auth/me'),
   changePassword: (data) => api.put('/auth/change-password', data)
 };
@@ -109,6 +110,16 @@ export const reportAPI = {
     link.remove();
   },
   getStudentReport: (studentId) => api.get(`/reports/student/${studentId}`)
+};
+
+export const discrepancyAPI = {
+  getDiscrepancies: (params) => api.get('/discrepancies', { params }),
+  getDiscrepancyById: (id) => api.get(`/discrepancies/${id}`),
+  createDiscrepancy: (data) => api.post('/discrepancies', data),
+  sendReply: (id, content) => api.post(`/discrepancies/${id}/reply`, { content }),
+  updateStatus: (id, data) => api.put(`/discrepancies/${id}/status`, data),
+  getRecipients: () => api.get('/discrepancies/recipients'),
+  getSummary: () => api.get('/discrepancies/summary')
 };
 
 export default api;

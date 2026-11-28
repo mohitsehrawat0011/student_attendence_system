@@ -36,6 +36,7 @@ import {
   ExternalLink,
   RefreshCw
 } from 'lucide-react';
+import { DiscrepancyMessaging } from '../components/DiscrepancyMessaging';
 import {
   LineChart,
   Line,
@@ -415,7 +416,17 @@ export const AdminDashboard = () => {
     }
   };
 
-  /* ---------------- SESSION UNLOCK ---------------- */
+  /* ---------------- SESSION LOCK / UNLOCK ---------------- */
+  const handleLockSession = async (sessionId) => {
+    try {
+      await sessionAPI.lockSession(sessionId);
+      showToast('Class session locked successfully. Attendance modifications are now disabled.');
+      loadSessions();
+    } catch (err) {
+      showToast('Failed to lock session', 'error');
+    }
+  };
+
   const handleUnlockSession = async (sessionId) => {
     try {
       await sessionAPI.unlockSession(sessionId);
@@ -1151,7 +1162,14 @@ export const AdminDashboard = () => {
                             Unlock
                           </Button>
                         ) : (
-                          <span className="text-[11px] text-slate-400 italic">Editable</span>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            icon={Lock}
+                            onClick={() => handleLockSession(sess._id)}
+                          >
+                            Lock
+                          </Button>
                         )}
                       </td>
                     </tr>
@@ -1405,6 +1423,13 @@ export const AdminDashboard = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* =========================================================================
+          VIEW 9: DISCREPANCY & DOUBT MESSAGING
+          ========================================================================= */}
+      {activeTab === 'messages' && (
+        <DiscrepancyMessaging />
       )}
 
       {/* =========================================================================

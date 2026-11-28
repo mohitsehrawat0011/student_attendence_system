@@ -59,6 +59,17 @@ export const AuthProvider = ({ children }) => {
     return receivedUser;
   };
 
+  const register = async (userData) => {
+    const res = await authAPI.register(userData);
+    const { token: receivedToken, user: receivedUser } = res.data;
+
+    setToken(receivedToken);
+    setUser(receivedUser);
+    localStorage.setItem('smartattend_token', receivedToken);
+    localStorage.setItem('smartattend_user', JSON.stringify(receivedUser));
+    return receivedUser;
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -83,6 +94,7 @@ export const AuthProvider = ({ children }) => {
         theme,
         toggleTheme,
         login,
+        register,
         logout,
         updateUser,
         isAuthenticated: !!user && !!token,

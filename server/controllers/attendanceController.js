@@ -126,6 +126,27 @@ exports.getMyAttendance = async (req, res, next) => {
     const overallEligible = totalAllPresent + totalAllAbsent;
     const overallPercentage = overallEligible > 0 ? Number(((totalAllPresent / overallEligible) * 100).toFixed(2)) : null;
 
+    // Full attendance history array with dates, status, period, topic, and subject info
+    const history = attendanceRecords
+      .filter((r) => r.sessionId != null && r.subjectId != null)
+      .map((r) => ({
+        _id: r._id,
+        sessionId: r.sessionId._id,
+        date: r.sessionId.date,
+        period: r.sessionId.period,
+        topic: r.sessionId.topic || 'Regular Lecture',
+        status: r.status,
+        markedAt: r.markedAt,
+        subject: {
+          _id: r.subjectId._id,
+          name: r.subjectId.name,
+          code: r.subjectId.code,
+          department: r.subjectId.department,
+          minAttendancePct: r.subjectId.minAttendancePct
+        }
+      }))
+      .sort((a, b) => new Date(b.date) - new Date(a.date));
+
     return res.status(200).json({
       success: true,
       data: {
@@ -139,7 +160,8 @@ exports.getMyAttendance = async (req, res, next) => {
           subjectsEnrolled: enrolledSubjects.length,
           subjectsInShortage: subjectsInShortageCount
         },
-        subjects: subjectReports
+        subjects: subjectReports,
+        history
       }
     });
   } catch (error) {

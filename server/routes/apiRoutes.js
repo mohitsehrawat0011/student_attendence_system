@@ -10,11 +10,13 @@ const adminCtrl = require('../controllers/adminController');
 const sessionCtrl = require('../controllers/sessionController');
 const attendanceCtrl = require('../controllers/attendanceController');
 const reportCtrl = require('../controllers/reportController');
+const discrepancyCtrl = require('../controllers/discrepancyController');
 
 /* --------------------------------------------------------------------------
    AUTHENTICATION ROUTES
    -------------------------------------------------------------------------- */
 router.post('/auth/login', authCtrl.login);
+router.post('/auth/register', authCtrl.register);
 router.get('/auth/me', verifyToken, authCtrl.getMe);
 router.put('/auth/change-password', verifyToken, authCtrl.changePassword);
 
@@ -85,5 +87,16 @@ router.post('/alerts/send-email', verifyToken, requireRoles('admin', 'teacher'),
 router.get('/reports/subject/:id', verifyToken, requireRoles('admin', 'teacher'), reportCtrl.getSubjectReport);
 router.get('/reports/subject/:id/export.csv', verifyToken, requireRoles('admin', 'teacher'), reportCtrl.exportSubjectReportCSV);
 router.get('/reports/student/:id', verifyToken, requireRoles('admin', 'teacher'), reportCtrl.getStudentReport);
+
+/* --------------------------------------------------------------------------
+   ATTENDANCE DISCREPANCY & DOUBT MESSAGING
+   -------------------------------------------------------------------------- */
+router.get('/discrepancies', verifyToken, discrepancyCtrl.getDiscrepancies);
+router.post('/discrepancies', verifyToken, discrepancyCtrl.createDiscrepancy);
+router.get('/discrepancies/recipients', verifyToken, discrepancyCtrl.getRecipients);
+router.get('/discrepancies/summary', verifyToken, discrepancyCtrl.getUnreadSummary);
+router.get('/discrepancies/:id', verifyToken, discrepancyCtrl.getDiscrepancyById);
+router.post('/discrepancies/:id/reply', verifyToken, discrepancyCtrl.sendReply);
+router.put('/discrepancies/:id/status', verifyToken, discrepancyCtrl.updateStatus);
 
 module.exports = router;

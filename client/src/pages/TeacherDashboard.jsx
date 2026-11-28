@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -27,8 +27,35 @@ import {
   Download,
   Plus,
   RefreshCw,
-  Edit2
+  Edit2,
+  FileBarChart,
+  UserCheck,
+  GraduationCap,
+  TrendingUp,
+  TrendingDown,
+  Target,
+  Lightbulb,
+  Zap,
+  Award,
+  Sparkles,
+  ArrowRight
 } from 'lucide-react';
+import { DiscrepancyMessaging } from '../components/DiscrepancyMessaging';
+import {
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Legend
+} from 'recharts';
 
 export const TeacherDashboard = () => {
   const { user } = useAuth();
@@ -68,6 +95,26 @@ export const TeacherDashboard = () => {
   const [reportDateTo, setReportDateTo] = useState('');
   const [subjectReportData, setSubjectReportData] = useState(null);
   const [reportLoading, setReportLoading] = useState(false);
+
+  // Enrolled students inspection modal
+  const [enrolledModalOpen, setEnrolledModalOpen] = useState(false);
+  const [activeSubjectForModal, setActiveSubjectForModal] = useState(null);
+  const [enrolledStudents, setEnrolledStudents] = useState([]);
+  const [loadingEnrolled, setLoadingEnrolled] = useState(false);
+
+  const handleViewEnrolled = async (subject) => {
+    setActiveSubjectForModal(subject);
+    setEnrolledModalOpen(true);
+    setLoadingEnrolled(true);
+    try {
+      const res = await adminAPI.getEnrolledStudents(subject._id);
+      setEnrolledStudents(res.data.data || []);
+    } catch (err) {
+      showToast('Failed to load enrolled students roster', 'error');
+    } finally {
+      setLoadingEnrolled(false);
+    }
+  };
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -156,6 +203,112 @@ export const TeacherDashboard = () => {
       loadReport();
     }
   }, [reportSubjectId, activeTab]);
+
+  // Teacher Analytics & Chart Data Computations
+  const teacherAnalytics = useMemo(() => {
+    let totalPresent = 0;
+    let totalAbsent = 0;
+    let totalLeave = 0;
+
+    // Subject breakdown
+    const subjectTurnoutMap = {};
+    mySubjects.forEach((s) => {
+      subjectTurnoutMap[s._id.toString()] = {
+        code: s.code,
+        name: s.name,
+        minPct: s.minAttendancePct || 75,
+        present: 0,
+        absent: 0,
+        leave: 0,
+        sessionsCount: 0
+      };
+    });
+
+    // Chronological session trend
+    const sortedSessions = [...sessions].sort((a, b) => new Date(a.date) - new Date(b.date));
+    const trendData = sortedSessions.map((sess) => {
+      const p = sess.stats?.present || 0;
+      const a = sess.stats?.absent || 0;
+      const l = sess.stats?.leave || 0;
+      const tot = p + a;
+      const pct = tot > 0 ? Number(((p / tot) * 100).toFixed(1)) : 0;
+
+      totalPresent += p;
+      totalAbsent += a;
+      totalLeave += l;
+
+      const subId = sess.subjectId?._id?.toString() || sess.subjectId?.toString();
+      if (subId && subjectTurnoutMap[subId]) {
+        subjectTurnoutMap[subId].present += p;
+        subjectTurnoutMap[subId].absent += a;
+        subjectTurnoutMap[subId].leave += l;
+        subjectTurnoutMap[subId].sessionsCount += 1;
+      }
+
+      const dateObj = new Date(sess.date);
+      const label = `${dateObj.getMonth() + 1}/${dateObj.getDate()} (${sess.subjectId?.code || 'P' + sess.period})`;
+
+      return {
+        sessionName: label,
+        date: dateObj.toLocaleDateString(),
+        subjectCode: sess.subjectId?.code,
+        present: p,
+        absent: a,
+        leave: l,
+        percentage: pct
+      };
+    });
+
+    // Subject bar chart data
+    const subjectBarData = Object.values(subjectTurnoutMap).map((item) => {
+      const eligible = item.present + item.absent;
+      const avgPct = eligible > 0 ? Number(((item.present / eligible) * 100).toFixed(1)) : 0;
+      return {
+        code: item.code,
+        name: item.name,
+        averagePct: avgPct,
+        minPct: item.minPct,
+        sessionsCount: item.sessionsCount
+      };
+    });
+
+    // Distribution
+    const distributionData = [
+      { name: 'Present', value: totalPresent, color: '#10b981' },
+      { name: 'Absent', value: totalAbsent, color: '#ef4444' },
+      { name: 'Leave', value: totalLeave, color: '#f59e0b' }
+    ];
+
+    // Key Insights
+    let bestSubject = null;
+    let lowestSubject = null;
+    if (subjectBarData.length > 0) {
+      const sortedByPct = [...subjectBarData].sort((a, b) => b.averagePct - a.averagePct);
+      bestSubject = sortedByPct[0];
+      lowestSubject = sortedByPct[sortedByPct.length - 1];
+    }
+
+    const eligibleTotal = totalPresent + totalAbsent;
+    const overallAvg = eligibleTotal > 0 ? Number(((totalPresent / eligibleTotal) * 100).toFixed(1)) : 0;
+
+    const latestSession = sortedSessions.length > 0 ? sortedSessions[sortedSessions.length - 1] : null;
+    const latestP = latestSession?.stats?.present || 0;
+    const latestA = latestSession?.stats?.absent || 0;
+    const latestTot = latestP + latestA;
+    const latestPct = latestTot > 0 ? Number(((latestP / latestTot) * 100).toFixed(1)) : null;
+
+    return {
+      trendData,
+      subjectBarData,
+      distributionData,
+      overallAvg,
+      bestSubject,
+      lowestSubject,
+      latestSession,
+      latestPct,
+      totalMarkedRecords: totalPresent + totalAbsent + totalLeave
+    };
+  }, [sessions, mySubjects]);
 
   /* ---------------- CREATE SESSION ---------------- */
   const handleCreateSession = async (e) => {
@@ -306,6 +459,293 @@ export const TeacherDashboard = () => {
             />
           </div>
 
+          {/* Academic Insights Panel */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
+              <div
+                className={`p-2.5 rounded-xl shrink-0 ${
+                  teacherAnalytics.overallAvg >= 75
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {teacherAnalytics.overallAvg >= 75 ? (
+                  <TrendingUp className="w-5 h-5" />
+                ) : (
+                  <TrendingDown className="w-5 h-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block truncate">
+                  Turnout Health
+                </span>
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {teacherAnalytics.overallAvg > 0 ? `${teacherAnalytics.overallAvg}% Cumulative` : 'No Record'}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {teacherAnalytics.overallAvg >= 75 ? 'Healthy class turnout' : 'Attendance below 75% target'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
+              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 shrink-0">
+                <Award className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block truncate">
+                  Top Turnout Course
+                </span>
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {teacherAnalytics.bestSubject ? `${teacherAnalytics.bestSubject.code} (${teacherAnalytics.bestSubject.averagePct}%)` : 'N/A'}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {teacherAnalytics.bestSubject?.name || 'No subject data'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 shrink-0">
+                <Target className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block truncate">
+                  Needs Attention
+                </span>
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {teacherAnalytics.lowestSubject ? `${teacherAnalytics.lowestSubject.code} (${teacherAnalytics.lowestSubject.averagePct}%)` : 'None'}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {teacherAnalytics.lowestSubject && teacherAnalytics.lowestSubject.averagePct < 75
+                    ? 'Shortage alert active'
+                    : 'All courses on track'}
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center gap-3.5">
+              <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block truncate">
+                  Latest Lecture
+                </span>
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {teacherAnalytics.latestPct !== null ? `${teacherAnalytics.latestPct}% Attended` : 'No Class Logged'}
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {teacherAnalytics.latestSession
+                    ? `${new Date(teacherAnalytics.latestSession.date).toLocaleDateString()} (Period ${teacherAnalytics.latestSession.period})`
+                    : 'Schedule session to track'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Attendance Graphs & Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Chart 1: Lecture Turnout Trajectory (LineChart) */}
+            <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Lecture Attendance Trend</h3>
+                  <p className="text-xs text-slate-400">Class turnout percentage over consecutive logged lectures</p>
+                </div>
+                <Badge variant="indigo" size="xs">
+                  {teacherAnalytics.trendData.length} Sessions Logged
+                </Badge>
+              </div>
+
+              {teacherAnalytics.trendData.length === 0 ? (
+                <div className="h-64 flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                  <CalendarCheck className="w-10 h-10 stroke-1 mb-2 text-slate-300 dark:text-slate-700" />
+                  <p className="text-xs">No lecture sessions recorded yet. Start a class to visualize turnout trends.</p>
+                </div>
+              ) : (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={teacherAnalytics.trendData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.15} />
+                      <XAxis
+                        dataKey="sessionName"
+                        tick={{ fontSize: 11, fill: '#94a3b8' }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fontSize: 11, fill: '#94a3b8' }}
+                        tickLine={false}
+                        axisLine={false}
+                        unit="%"
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#1e293b',
+                          borderRadius: '0.75rem',
+                          color: '#f8fafc',
+                          fontSize: '12px',
+                          boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3)'
+                        }}
+                        formatter={(val) => [`${val}%`, 'Attendance Turnout']}
+                        labelFormatter={(label) => `Lecture: ${label}`}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="percentage"
+                        name="Turnout %"
+                        stroke="#6366f1"
+                        strokeWidth={2.5}
+                        dot={{ r: 4, fill: '#6366f1', strokeWidth: 0 }}
+                        activeDot={{ r: 6, fill: '#4f46e5' }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </div>
+
+            {/* Chart 2: Cumulative Attendance Breakdown (PieChart / Donut) */}
+            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4 flex flex-col justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Attendance Ratio Breakdown</h3>
+                <p className="text-xs text-slate-400">Total student status records across all conducted lectures</p>
+              </div>
+
+              {teacherAnalytics.totalMarkedRecords === 0 ? (
+                <div className="h-56 flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                  <PieChart className="w-10 h-10 stroke-1 mb-2 text-slate-300 dark:text-slate-700" />
+                  <p className="text-xs">No records logged yet</p>
+                </div>
+              ) : (
+                <div className="h-56 w-full relative flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={teacherAnalytics.distributionData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={75}
+                        paddingAngle={4}
+                      >
+                        {teacherAnalytics.distributionData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0f172a',
+                          borderColor: '#1e293b',
+                          borderRadius: '0.75rem',
+                          color: '#f8fafc',
+                          fontSize: '12px'
+                        }}
+                        formatter={(val, name) => [`${val} records`, name]}
+                      />
+                      <Legend
+                        verticalAlign="bottom"
+                        height={36}
+                        iconType="circle"
+                        formatter={(val) => <span className="text-xs text-slate-600 dark:text-slate-400">{val}</span>}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  {/* Center percentage badge */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none pb-9">
+                    <span className="text-lg font-bold text-slate-900 dark:text-white">
+                      {teacherAnalytics.overallAvg}%
+                    </span>
+                    <span className="text-[10px] text-slate-400 uppercase font-semibold">Turnout</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 text-center text-xs">
+                <div>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold block">
+                    {teacherAnalytics.distributionData[0].value}
+                  </span>
+                  <span className="text-[10px] text-slate-400">Present</span>
+                </div>
+                <div>
+                  <span className="text-rose-600 dark:text-rose-400 font-bold block">
+                    {teacherAnalytics.distributionData[1].value}
+                  </span>
+                  <span className="text-[10px] text-slate-400">Absent</span>
+                </div>
+                <div>
+                  <span className="text-amber-600 dark:text-amber-400 font-bold block">
+                    {teacherAnalytics.distributionData[2].value}
+                  </span>
+                  <span className="text-[10px] text-slate-400">Leave</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Chart 3: Course-Wise Turnout vs Threshold (BarChart) */}
+          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Course-Wise Attendance Performance</h3>
+                <p className="text-xs text-slate-400">Average student turnout per course vs institutional minimum requirement (75%)</p>
+              </div>
+            </div>
+
+            {teacherAnalytics.subjectBarData.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-slate-400 text-xs">
+                No course data available
+              </div>
+            ) : (
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={teacherAnalytics.subjectBarData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.15} />
+                    <XAxis
+                      dataKey="code"
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <YAxis
+                      domain={[0, 100]}
+                      tick={{ fontSize: 11, fill: '#94a3b8' }}
+                      tickLine={false}
+                      axisLine={false}
+                      unit="%"
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0f172a',
+                        borderColor: '#1e293b',
+                        borderRadius: '0.75rem',
+                        color: '#f8fafc',
+                        fontSize: '12px'
+                      }}
+                      formatter={(val, name, props) => [
+                        `${val}% (Req: ${props.payload.minPct}%)`,
+                        'Average Turnout'
+                      ]}
+                      labelFormatter={(label, props) => `${label}: ${props[0]?.payload?.name || ''}`}
+                    />
+                    <Bar
+                      dataKey="averagePct"
+                      name="Average Turnout %"
+                      fill="#818cf8"
+                      radius={[6, 6, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+
           {/* Assigned Subjects Grid */}
           <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
             <div className="flex items-center justify-between">
@@ -379,59 +819,114 @@ export const TeacherDashboard = () => {
           ========================================================================= */}
       {activeTab === 'subjects' && (
         <div className="space-y-4">
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Assigned Subject Details</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {mySubjects.map((sub) => (
-              <div
-                key={sub._id}
-                className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3"
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400">
-                      {sub.code}
-                    </span>
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">{sub.name}</h3>
-                  </div>
-                  <Badge variant="indigo">Min {sub.minAttendancePct}%</Badge>
-                </div>
-                <div className="text-xs text-slate-500 space-y-1">
-                  <div>Department: {sub.department}</div>
-                  <div>Academic Semester: {sub.semester}</div>
-                  <div>Enrolled Students: <strong className="text-slate-800 dark:text-slate-200">{sub.enrolledCount || 0}</strong></div>
-                </div>
-                <div className="pt-3 flex gap-2">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    icon={Plus}
-                    onClick={() => {
-                      setSessionForm({
-                        subjectId: sub._id,
-                        date: new Date().toISOString().slice(0, 10),
-                        period: 1,
-                        topic: ''
-                      });
-                      setModalSessionOpen(true);
-                    }}
-                  >
-                    New Session
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={FileBarChart}
-                    onClick={() => {
-                      setReportSubjectId(sub._id);
-                      navigate('/teacher/reports');
-                    }}
-                  >
-                    View Report
-                  </Button>
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Assigned Subjects</h2>
+              <p className="text-xs text-slate-400">
+                Course curriculum and enrolled student rosters assigned to your teaching profile
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={RefreshCw}
+              onClick={loadMySubjects}
+              isLoading={loading}
+            >
+              Refresh
+            </Button>
           </div>
+
+          {loading ? (
+            <LoadingSpinner text="Loading assigned subjects..." />
+          ) : mySubjects.length === 0 ? (
+            <EmptyState
+              icon={BookOpen}
+              title="No Subjects Assigned"
+              message="You currently do not have any teaching subjects assigned. Please contact your Academic Administrator to assign courses to your faculty account."
+            />
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {mySubjects.map((sub) => (
+                <div
+                  key={sub._id}
+                  className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4 hover:shadow-md transition-shadow"
+                >
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                        {sub.code}
+                      </span>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white mt-0.5">{sub.name}</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {sub.department} • Semester {sub.semester}
+                      </p>
+                    </div>
+                    <Badge variant="indigo" size="sm">
+                      Target: {sub.minAttendancePct}%
+                    </Badge>
+                  </div>
+
+                  {/* Quick Metrics Bar */}
+                  <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl text-xs">
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase font-semibold">Enrolled Students</div>
+                      <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                        {sub.enrolledCount || 0} students
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400 text-[10px] uppercase font-semibold">Min Attendance</div>
+                      <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        {sub.minAttendancePct}% Threshold
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={Plus}
+                      onClick={() => {
+                        setSessionForm({
+                          subjectId: sub._id,
+                          date: new Date().toISOString().slice(0, 10),
+                          period: 1,
+                          topic: ''
+                        });
+                        setModalSessionOpen(true);
+                      }}
+                    >
+                      New Session
+                    </Button>
+
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={UserCheck}
+                      onClick={() => handleViewEnrolled(sub)}
+                    >
+                      View Students
+                    </Button>
+
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={FileBarChart}
+                      onClick={() => {
+                        setReportSubjectId(sub._id);
+                        navigate('/teacher/reports');
+                      }}
+                    >
+                      Reports
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -866,6 +1361,13 @@ export const TeacherDashboard = () => {
         </div>
       )}
 
+      {/* =========================================================================
+          VIEW 6: DISCREPANCY & ATTENDANCE DOUBTS
+          ========================================================================= */}
+      {activeTab === 'messages' && (
+        <DiscrepancyMessaging />
+      )}
+
       {/* CREATE SESSION MODAL */}
       <Modal
         isOpen={modalSessionOpen}
@@ -935,6 +1437,58 @@ export const TeacherDashboard = () => {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* VIEW ENROLLED STUDENTS MODAL */}
+      <Modal
+        isOpen={enrolledModalOpen}
+        onClose={() => setEnrolledModalOpen(false)}
+        title={activeSubjectForModal ? `${activeSubjectForModal.code}: ${activeSubjectForModal.name}` : 'Enrolled Students'}
+        subtitle={`Class Roster • Semester ${activeSubjectForModal?.semester} (${enrolledStudents.length} Students)`}
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-4">
+          {loadingEnrolled ? (
+            <LoadingSpinner text="Fetching enrolled student roster..." />
+          ) : enrolledStudents.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="No Students Enrolled"
+              message="No students are currently enrolled in this subject. Contact the academic administrator to enroll students."
+            />
+          ) : (
+            <div className="max-h-96 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-semibold uppercase sticky top-0">
+                  <tr>
+                    <th className="py-2.5 px-3">Roll No</th>
+                    <th className="py-2.5 px-3">Student Name</th>
+                    <th className="py-2.5 px-3">Email</th>
+                    <th className="py-2.5 px-3">Department</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {enrolledStudents.map((st) => (
+                    <tr key={st._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-3 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                        {st.rollNo}
+                      </td>
+                      <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{st.name}</td>
+                      <td className="py-2.5 px-3 text-slate-500">{st.email}</td>
+                      <td className="py-2.5 px-3 text-slate-500">{st.department}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+            <Button variant="secondary" size="sm" onClick={() => setEnrolledModalOpen(false)}>
+              Close
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

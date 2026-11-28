@@ -73,6 +73,85 @@ exports.login = async (req, res, next) => {
   }
 };
 
+// POST /api/auth/register
+exports.register = async (req, res, next) => {
+  try {
+    const { name, email, password, role = 'student', rollNo, department, semester } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide full name, email, and password.'
+      });
+    }
+
+    const validRoles = ['admin', 'teacher', 'student'];
+    const userRole = validRoles.includes(role) ? role : 'student';
+
+    const existingEmail = await User.findOne({ email: email.toLowerCase().trim() });
+    if (existingEmail) {
+      return res.status(400).json({
+        success: false,
+        message: 'An account with this institutional email already exists.'
+      });
+    }
+
+    if (userRole === 'student' && rollNo) {
+      const existingRoll = await User.findOne({ rollNo: rollNo.toUpperCase().trim() });
+      if (existingRoll) {
+        return res.status(400).json({
+          success: false,
+          message: 'A student with this Roll Number is already registered.'
+        });
+      }
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters long.'
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const userData = {
+      name: name.trim(),
+      email: email.toLowerCase().trim(),
+      passwordHash,
+      role: userRole,
+      department: department ? department.trim() : (userRole === 'admin' ? 'Academic Administration' : 'Computer Science'),
+      isActive: true
+    };
+
+    if (userRole === 'student') {
+      userData.rollNo = rollNo ? rollNo.toUpperCase().trim() : `CS${Date.now().toString().slice(-4)}`;
+      userData.semester = semester ? Number(semester) : 1;
+    }
+
+    const newUser = await User.create(userData);
+    const token = signToken(newUser);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Account registered successfully',
+      token,
+      user: {
+        id: newUser._id,
+        name: newUser.name,
+        email: newUser.email,
+        role: newUser.role,
+        rollNo: newUser.rollNo,
+        department: newUser.department,
+        semester: newUser.semester,
+        isActive: newUser.isActive
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // GET /api/auth/me
 exports.getMe = async (req, res, next) => {
   try {

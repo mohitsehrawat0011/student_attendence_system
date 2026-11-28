@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { discrepancyAPI } from '../services/api';
 import {
   LayoutDashboard,
   Users,
@@ -19,6 +20,8 @@ import {
   ShieldCheck,
   CheckCircle2,
   Clock,
+  Calendar,
+  MessageSquare,
   User as UserIcon
 } from 'lucide-react';
 import { Badge } from './UI';
@@ -29,6 +32,21 @@ export const Layout = ({ children }) => {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
+  const [unreadDoubtsCount, setUnreadDoubtsCount] = useState(0);
+
+  useEffect(() => {
+    const fetchUnread = async () => {
+      try {
+        const res = await discrepancyAPI.getSummary();
+        setUnreadDoubtsCount(res.data.data?.unreadCount || 0);
+      } catch (err) {
+        // Silent catch for initial load
+      }
+    };
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 30000); // Poll summary every 30s
+    return () => clearInterval(interval);
+  }, [location.pathname]);
 
   const handleLogout = () => {
     logout();
@@ -46,7 +64,8 @@ export const Layout = ({ children }) => {
         { name: 'Enrollments', to: '/admin/enrollments', icon: UserCheck },
         { name: 'Class Sessions', to: '/admin/sessions', icon: CalendarCheck },
         { name: 'Reports & CSV', to: '/admin/reports', icon: FileBarChart },
-        { name: 'Shortage Alerts', to: '/admin/alerts', icon: AlertTriangle }
+        { name: 'Shortage Alerts', to: '/admin/alerts', icon: AlertTriangle },
+        { name: 'Discrepancy Doubts', to: '/admin/messages', icon: MessageSquare, badge: unreadDoubtsCount }
       ];
     } else if (user?.role === 'teacher') {
       return [
@@ -54,13 +73,16 @@ export const Layout = ({ children }) => {
         { name: 'My Subjects', to: '/teacher/subjects', icon: BookOpen },
         { name: 'Mark Attendance', to: '/teacher/mark', icon: CalendarCheck },
         { name: 'Class Sessions', to: '/teacher/sessions', icon: Clock },
-        { name: 'Subject Reports', to: '/teacher/reports', icon: FileBarChart }
+        { name: 'Subject Reports', to: '/teacher/reports', icon: FileBarChart },
+        { name: 'Attendance Doubts', to: '/teacher/messages', icon: MessageSquare, badge: unreadDoubtsCount }
       ];
     } else if (user?.role === 'student') {
       return [
         { name: 'Dashboard', to: '/student', icon: LayoutDashboard },
         { name: 'My Attendance', to: '/student/attendance', icon: CalendarCheck },
-        { name: 'Shortage Alerts', to: '/student/alerts', icon: AlertTriangle }
+        { name: 'Attendance Calendar', to: '/student/calendar', icon: Calendar },
+        { name: 'Shortage Alerts', to: '/student/alerts', icon: AlertTriangle },
+        { name: 'Attendance Doubts', to: '/student/messages', icon: MessageSquare, badge: unreadDoubtsCount }
       ];
     }
     return [];
@@ -161,7 +183,12 @@ export const Layout = ({ children }) => {
                 }`}
               >
                 <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
-                <span>{item.name}</span>
+                <span className="flex-1">{item.name}</span>
+                {item.badge > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white shadow-sm leading-none shrink-0">
+                    {item.badge}
+                  </span>
+                )}
               </NavLink>
             );
           })}

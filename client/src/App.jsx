@@ -63,8 +63,11 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          {/* Public Login Route */}
-          <Route path="/login" element={<LoginPage />} />
+          {/* Public Authentication Routes */}
+          <Route path="/login" element={<LoginPage initialMode="signin" />} />
+          <Route path="/signin" element={<LoginPage initialMode="signin" />} />
+          <Route path="/signup" element={<LoginPage initialMode="signup" />} />
+          <Route path="/register" element={<LoginPage initialMode="signup" />} />
 
           {/* Admin Routes */}
           <Route
